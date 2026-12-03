@@ -168,6 +168,14 @@
       letter-spacing: 0.04em;
     }
 
+    .avatar-img-circle {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 9999px;
+      display: block;
+    }
+
     /* ======================================================
        인터랙티브 POV 에뮬레이터 전용 스타일 (스케치 1:1 반영)
        ====================================================== */
@@ -499,11 +507,47 @@
             <input type="text" id="newRoomAvatar" class="studio-input-sm" placeholder="약자" maxlength="2" />
           </div>
           <div id="groupMembersBox" class="hidden flex-col gap-1">
-            <label class="text-[10.5px] text-sky-300">참여 멤버 (이름:약자 쉼표 구분)</label>
-            <input type="text" id="newRoomMembers" class="studio-input-sm" placeholder="예: 티네키:TK, 김낙사:KN, 옵시디언:OB" />
+            <label class="text-[10.5px] text-sky-300">참여 멤버 (이름 쉼표 구분)</label>
+            <input type="text" id="newRoomMembers" class="studio-input-sm" placeholder="예: 티네키, 김낙사, 옵시디언" />
           </div>
           <input type="text" id="newRoomSubtitle" class="studio-input-sm" placeholder="부제목 (예: 심야 전략 회의실)" />
           <button type="button" onclick="createNewThread()" class="btn-secondary w-full">대화방 추가</button>
+        </div>
+
+        <!-- 선택된 방 테마(배경화면) & 상대방 프로필/이름 편집기 -->
+        <div class="pt-3 border-t border-white/10 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[11px] font-bold uppercase tracking-wider text-sky-400">선택 방 배경 & 프로필 관리</h3>
+            <span id="roomSettingsTargetLabel" class="text-[10.5px] text-slate-400 truncate max-w-[110px]">-</span>
+          </div>
+
+          <!-- 채팅 배경화면 URL / 업로드 -->
+          <div class="bg-black/35 p-2.5 rounded-xl border border-white/10 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-slate-200">채팅방 배경화면</span>
+              <button type="button" onclick="clearRoomWallpaper()" class="text-[10.5px] text-red-400 hover:text-red-300">배경 제거</button>
+            </div>
+            <div id="roomWallpaperPreviewBox" class="hidden w-full h-16 rounded-lg overflow-hidden border border-white/15 bg-black relative">
+              <img id="roomWallpaperPreviewImg" src="" alt="배경 미리보기" class="w-full h-full object-cover" />
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input type="text" id="roomWallpaperUrlInput" class="studio-input-sm flex-1 text-[11px]" placeholder="배경 이미지 URL 입력..." />
+              <button type="button" onclick="applyRoomWallpaperUrl()" class="btn-chip shrink-0">적용</button>
+            </div>
+            <label class="btn-secondary w-full text-center text-[11px] py-1.5 cursor-pointer block">
+              + 내 기기에서 배경 이미지 업로드
+              <input type="file" id="roomWallpaperFileInput" accept="image/*" class="hidden" onchange="handleRoomWallpaperFile(event)" />
+            </label>
+          </div>
+
+          <!-- 방 대표 이름/아바타 및 참여 인물 이름·프로필 사진 관리 -->
+          <div class="bg-black/35 p-2.5 rounded-xl border border-white/10 flex flex-col gap-2">
+            <span class="text-[11px] font-semibold text-slate-200">방 정보 & 등장인물 프로필</span>
+            <input type="text" id="editRoomTitleInput" class="studio-input-sm w-full text-[11.5px]" placeholder="채팅방 표시 이름" />
+            <input type="text" id="editRoomSubtitleInput" class="studio-input-sm w-full text-[11px]" placeholder="채팅방 상태/부제목" />
+            <div id="memberProfilesEditorList" class="flex flex-col gap-2 max-h-56 overflow-y-auto pr-0.5"></div>
+            <button type="button" onclick="saveRoomAndMemberProfiles()" class="btn-primary w-full py-1.5 text-xs">프로필 & 방 설정 저장</button>
+          </div>
         </div>
       </div>
 
@@ -781,6 +825,7 @@
     let replyTargetEvent = null;
     let playbackTimer = null;
     let editingScenarioId = null;
+    let editableMembersDraft = [];
 
     // 타임라인 이벤트 스토어:
     // { id, sendTimeSec, typingSec, senderName, text, imageUrl, replyToId, replyToSender, replyToText, likedAtSec, likedBy }
@@ -827,15 +872,64 @@
     function getRoomMembers(room) {
       if (!room) {
         return [
-          { name: '티네키', avatar: 'TK', color: '#7dd3fc' },
-          { name: '김낙사', avatar: 'KN', color: '#93c5fd' },
-          { name: '옵시디언', avatar: 'OB', color: '#cbd5e1' }
+          { name: '티네키', avatar: 'TK', avatarUrl: '', color: '#7dd3fc' },
+          { name: '김낙사', avatar: 'KN', avatarUrl: '', color: '#93c5fd' },
+          { name: '옵시디언', avatar: 'OB', avatarUrl: '', color: '#cbd5e1' }
         ];
       }
       if (Array.isArray(room.members) && room.members.length > 0) {
-        return room.members;
+        return room.members.map((m, idx) => ({
+          name: m.name,
+          avatar: m.avatar || (m.name || 'US').slice(0, 2).toUpperCase(),
+          avatarUrl: m.avatarUrl || '',
+          color: m.color || MEMBER_COLOR_PALETTE[idx % MEMBER_COLOR_PALETTE.length]
+        }));
       }
-      return [{ name: room.name, avatar: room.avatar || room.name.slice(0, 2).toUpperCase(), color: room.avatarColor || '#7dd3fc' }];
+      return [{
+        name: room.name,
+        avatar: room.avatar || (room.name || 'US').slice(0, 2).toUpperCase(),
+        avatarUrl: room.avatarUrl || '',
+        color: room.avatarColor || '#7dd3fc'
+      }];
+    }
+
+    function renderAvatarInnerHtml(avatarUrl, fallbackText) {
+      if (avatarUrl) {
+        return `<img src="${escapeHtml(avatarUrl)}" alt="" class="avatar-img-circle" />`;
+      }
+      return escapeHtml(fallbackText || 'US');
+    }
+
+    function compressImageDataUrl(file, maxDim = 900, quality = 0.82) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) {
+                h = Math.round((h * maxDim) / w);
+                w = maxDim;
+              } else {
+                w = Math.round((w * maxDim) / h);
+                h = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
     }
 
     function updateMasterClock() {
@@ -903,7 +997,10 @@
         if (val === 'on_exact_time') {
           clockBox.classList.remove('hidden');
           clockBox.classList.add('flex');
-          setClockOffset(15);
+          const dateInput = document.getElementById('scTargetDate');
+          if (dateInput && !dateInput.value) {
+            setClockOffset(15);
+          }
         } else {
           clockBox.classList.add('hidden');
           clockBox.classList.remove('flex');
@@ -942,14 +1039,16 @@
       }).join('') + `<div class="emu-pov-add" onclick="toggleQuickAddMember(true)">+ 추가</div>`;
 
       if (banner) {
-        banner.textContent = `현재 관점뷰: [${activePovSpeaker}] 스마트폰 화면`;
+        banner.textContent = `현재 시점: ${activePovSpeaker} 스마트폰 화면`;
       }
     }
 
-    window.selectPovSpeaker = function(name) {
-      activePovSpeaker = name;
+    window.selectPovSpeaker = function(speakerName) {
+      activePovSpeaker = speakerName;
       renderPovTabs();
       renderEmulatorView();
+      const msgInput = document.getElementById('emuMessageInput');
+      if (msgInput) msgInput.focus();
     };
 
     window.toggleQuickAddMember = function(show) {
@@ -984,6 +1083,7 @@
       const newMember = {
         name,
         avatar: (avatarRaw || name.slice(0, 2)).toUpperCase(),
+        avatarUrl: '',
         color: MEMBER_COLOR_PALETTE[members.length % MEMBER_COLOR_PALETTE.length]
       };
       members.push(newMember);
@@ -1207,7 +1307,7 @@
         if (scrubberSec < startSec) return;
 
         const isMePov = ev.senderName === activePovSpeaker;
-        const memberObj = members.find(m => m.name === ev.senderName) || { avatar: ev.senderName.slice(0, 2).toUpperCase(), color: '#7dd3fc' };
+        const memberObj = members.find(m => m.name === ev.senderName) || { avatar: ev.senderName.slice(0, 2).toUpperCase(), avatarUrl: '', color: '#7dd3fc' };
         const isTypingAtCursor = scrubberSec >= startSec && scrubberSec < ev.sendTimeSec;
         const isHeartVisible = ev.likedAtSec !== null && ev.likedAtSec !== undefined && scrubberSec >= ev.likedAtSec;
 
@@ -1216,7 +1316,7 @@
 
         const avatarHtml = isMePov
           ? ''
-          : `<div class="emu-avatar" style="color: ${memberObj.color};">${escapeHtml(memberObj.avatar)}</div>`;
+          : `<div class="emu-avatar" style="color: ${memberObj.color}; overflow: hidden;">${renderAvatarInnerHtml(memberObj.avatarUrl, memberObj.avatar)}</div>`;
 
         if (isTypingAtCursor) {
           row.innerHTML = `
@@ -1428,6 +1528,7 @@
           eventId: ev.id,
           senderName: matched ? matched.name : ev.senderName,
           senderAvatar: matched ? matched.avatar : ev.senderName.slice(0, 2).toUpperCase(),
+          senderAvatarUrl: matched ? (matched.avatarUrl || '') : '',
           senderColor: matched ? matched.color : '#7dd3fc',
           sendTimeSec: ev.sendTimeSec,
           pauseBeforeSec,
@@ -1483,20 +1584,29 @@
       editingScenarioId = sc.id;
       updateEditingModeUI();
 
-      document.getElementById('scTitle').value = sc.title || '';
-      document.getElementById('scTriggerType').value = sc.triggerType || 'on_keyword';
+      const titleEl = document.getElementById('scTitle');
+      const typeEl = document.getElementById('scTriggerType');
+      const kwEl = document.getElementById('scKeyword');
+      const delayEl = document.getElementById('scReadDelay');
+
+      if (titleEl) titleEl.value = sc.title || '';
+      if (typeEl) typeEl.value = sc.triggerType || 'on_keyword';
       handleTriggerTypeChange(sc.triggerType || 'on_keyword');
-      document.getElementById('scKeyword').value = sc.keyword || '';
-      document.getElementById('scReadDelay').value = sc.readDelaySec ?? 0.8;
+      if (kwEl) kwEl.value = sc.keyword || '';
+      if (delayEl) delayEl.value = sc.readDelaySec ?? 0.8;
 
       if (sc.triggerType === 'on_exact_time') {
-        if (sc.targetDateStr) document.getElementById('scTargetDate').value = sc.targetDateStr;
+        const dInput = document.getElementById('scTargetDate');
+        const hInput = document.getElementById('scTargetHour');
+        const mInput = document.getElementById('scTargetMin');
+        const sInput = document.getElementById('scTargetSec');
+        if (sc.targetDateStr && dInput) dInput.value = sc.targetDateStr;
         if (sc.targetTimeStr) {
           const parts = sc.targetTimeStr.split(':');
           if (parts.length === 3) {
-            document.getElementById('scTargetHour').value = Number(parts[0]);
-            document.getElementById('scTargetMin').value = Number(parts[1]);
-            document.getElementById('scTargetSec').value = Number(parts[2]);
+            if (hInput) hInput.value = Number(parts[0]);
+            if (mInput) mInput.value = Number(parts[1]);
+            if (sInput) sInput.value = Number(parts[2]);
           }
         }
       }
@@ -1612,6 +1722,7 @@
       }
       renderRoomSelector();
       syncLiveSpeakerSelect();
+      renderRoomSettingsPanel();
       renderPovTabs();
       renderEmulatorView();
       renderScenariosForRoom();
@@ -1657,14 +1768,17 @@
           activePovSpeaker = '';
           renderRoomSelector();
           syncLiveSpeakerSelect();
+          renderRoomSettingsPanel();
           renderPovTabs();
           renderEmulatorView();
           renderScenariosForRoom();
           renderLiveLog();
         };
+        const firstMember = getRoomMembers(room)[0];
+        const roomThumbUrl = room.avatarUrl || (firstMember ? firstMember.avatarUrl : '');
         btn.innerHTML = `
           <div class="flex items-center gap-2.5 min-w-0">
-            <div class="w-8 h-8 rounded-full bg-slate-900 border border-white/15 flex items-center justify-center text-[11px] font-bold text-sky-400 shrink-0">${escapeHtml(room.avatar || 'US')}</div>
+            <div class="w-8 h-8 rounded-full bg-slate-900 border border-white/15 flex items-center justify-center text-[11px] font-bold text-sky-400 shrink-0 overflow-hidden">${renderAvatarInnerHtml(roomThumbUrl, room.avatar || 'US')}</div>
             <div class="min-w-0">
               <div class="text-xs font-bold truncate flex items-center gap-1.5">
                 <span>${escapeHtml(room.name)}</span>
@@ -1677,6 +1791,192 @@
         `;
         container.appendChild(btn);
       });
+    };
+
+    /* ======================================================
+       선택된 방 배경화면 & 등장인물 이름/프로필 사진 관리 엔진
+       ====================================================== */
+    window.renderRoomSettingsPanel = function() {
+      const room = getSelectedRoom();
+      if (!room) return;
+
+      const labelEl = document.getElementById('roomSettingsTargetLabel');
+      const titleInput = document.getElementById('editRoomTitleInput');
+      const subInput = document.getElementById('editRoomSubtitleInput');
+      const wpUrlInput = document.getElementById('roomWallpaperUrlInput');
+      const wpPreviewBox = document.getElementById('roomWallpaperPreviewBox');
+      const wpPreviewImg = document.getElementById('roomWallpaperPreviewImg');
+
+      if (labelEl) labelEl.textContent = room.name || room.id;
+      if (titleInput) titleInput.value = room.name || '';
+      if (subInput) subInput.value = room.subtitle || '';
+
+      const wpUrl = room.wallpaperUrl || '';
+      if (wpUrlInput) wpUrlInput.value = wpUrl.startsWith('data:') ? '(업로드된 로컬 이미지 적용 중)' : wpUrl;
+      if (wpPreviewBox && wpPreviewImg) {
+        if (wpUrl) {
+          wpPreviewImg.src = wpUrl;
+          wpPreviewBox.classList.remove('hidden');
+        } else {
+          wpPreviewImg.src = '';
+          wpPreviewBox.classList.add('hidden');
+        }
+      }
+
+      editableMembersDraft = getRoomMembers(room).map(m => ({ ...m }));
+      renderMemberProfilesEditor();
+    };
+
+    function renderMemberProfilesEditor() {
+      const listEl = document.getElementById('memberProfilesEditorList');
+      if (!listEl) return;
+      listEl.innerHTML = '';
+
+      editableMembersDraft.forEach((m, idx) => {
+        const card = document.createElement('div');
+        card.className = 'p-2 rounded-lg bg-white/[0.04] border border-white/10 flex flex-col gap-1.5';
+        card.innerHTML = `
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-full bg-slate-900 border border-white/20 flex items-center justify-center text-[10px] font-bold shrink-0 overflow-hidden" style="color: ${m.color || '#7dd3fc'};">
+              ${renderAvatarInnerHtml(m.avatarUrl, m.avatar)}
+            </div>
+            <input type="text" value="${escapeHtml(m.name)}" oninput="updateMemberDraftField(${idx}, 'name', this.value)" class="studio-input-sm flex-1 py-1 text-[11.5px]" placeholder="인물 이름" />
+            <label class="btn-chip py-1 px-2 cursor-pointer shrink-0" title="프로필 사진 파일 업로드">
+              사진
+              <input type="file" accept="image/*" class="hidden" onchange="handleMemberAvatarFile(event, ${idx})" />
+            </label>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input type="text" value="${escapeHtml(m.avatarUrl && m.avatarUrl.startsWith('data:') ? '' : (m.avatarUrl || ''))}" oninput="updateMemberDraftField(${idx}, 'avatarUrl', this.value)" class="studio-input-sm flex-1 py-0.5 text-[10.5px]" placeholder="${m.avatarUrl && m.avatarUrl.startsWith('data:') ? '업로드 이미지 사용 중 (URL 덮어쓰기 가능)' : '프로필 이미지 URL (선택)'}" />
+            ${m.avatarUrl ? `<button type="button" onclick="clearMemberAvatar(${idx})" class="text-[10px] text-red-400 hover:text-red-300 px-1 shrink-0">초기화</button>` : ''}
+          </div>
+        `;
+        listEl.appendChild(card);
+      });
+    }
+
+    window.updateMemberDraftField = function(idx, field, val) {
+      if (!editableMembersDraft[idx]) return;
+      editableMembersDraft[idx][field] = val;
+      if (field === 'name') {
+        editableMembersDraft[idx].avatar = (val.trim() || 'US').slice(0, 2).toUpperCase();
+      }
+    };
+
+    window.clearMemberAvatar = function(idx) {
+      if (!editableMembersDraft[idx]) return;
+      editableMembersDraft[idx].avatarUrl = '';
+      renderMemberProfilesEditor();
+    };
+
+    window.handleMemberAvatarFile = async function(event, idx) {
+      const file = event.target.files[0];
+      if (!file || !editableMembersDraft[idx]) return;
+      try {
+        const compressed = await compressImageDataUrl(file, 256, 0.85);
+        editableMembersDraft[idx].avatarUrl = compressed;
+        renderMemberProfilesEditor();
+        showToast('프로필 이미지가 준비되었습니다. 하단 [프로필 & 방 설정 저장]을 눌러주세요');
+      } catch (e) {
+        console.error(e);
+        showToast('프로필 이미지 처리 실패');
+      }
+      event.target.value = '';
+    };
+
+    window.saveRoomAndMemberProfiles = async function() {
+      const room = getSelectedRoom();
+      if (!room) return;
+
+      const oldMembers = getRoomMembers(room);
+      const nextMembers = editableMembersDraft
+        .map((m, idx) => {
+          const cleanName = (m.name || '').trim() || `멤버${idx + 1}`;
+          return {
+            name: cleanName,
+            avatar: cleanName.slice(0, 2).toUpperCase(),
+            avatarUrl: (m.avatarUrl || '').trim(),
+            color: m.color || MEMBER_COLOR_PALETTE[idx % MEMBER_COLOR_PALETTE.length]
+          };
+        });
+
+      const isGroup = Boolean(room.isGroup || nextMembers.length > 1);
+      const nextTitle = document.getElementById('editRoomTitleInput').value.trim() || (isGroup ? room.name : nextMembers[0].name);
+      const nextSubtitle = document.getElementById('editRoomSubtitleInput').value.trim() || room.subtitle;
+      const primaryMember = nextMembers[0];
+
+      // 이름 변경 시 현재 에뮬레이터 타임라인 이벤트의 화자명도 함께 동기화
+      oldMembers.forEach((oldM, idx) => {
+        const newM = nextMembers[idx];
+        if (newM && oldM.name !== newM.name) {
+          timelineEvents.forEach(ev => {
+            if (ev.senderName === oldM.name) ev.senderName = newM.name;
+            if (ev.replyToSender === oldM.name) ev.replyToSender = newM.name;
+          });
+          if (activePovSpeaker === oldM.name) activePovSpeaker = newM.name;
+        }
+      });
+
+      try {
+        await setDoc(doc(db, 'sim_threads', room.id), {
+          name: isGroup ? nextTitle : primaryMember.name,
+          subtitle: nextSubtitle,
+          avatar: isGroup ? (room.avatar || nextTitle.slice(0, 2).toUpperCase()) : primaryMember.avatar,
+          avatarUrl: isGroup ? (room.avatarUrl || '') : (primaryMember.avatarUrl || ''),
+          members: nextMembers
+        }, { merge: true });
+
+        renderPovTabs();
+        renderEmulatorView();
+        showToast('등장인물 프로필 및 방 설정이 저장되어 채팅창에 반영되었습니다');
+      } catch (e) {
+        console.error(e);
+        showToast('프로필 저장 실패');
+      }
+    };
+
+    window.applyRoomWallpaperUrl = async function() {
+      const room = getSelectedRoom();
+      if (!room) return;
+      const rawUrl = document.getElementById('roomWallpaperUrlInput').value.trim();
+      if (!rawUrl || rawUrl.startsWith('(업로드된')) {
+        showToast('적용할 배경 이미지 URL을 입력하세요');
+        return;
+      }
+      try {
+        await setDoc(doc(db, 'sim_threads', room.id), { wallpaperUrl: rawUrl }, { merge: true });
+        showToast('채팅 배경화면 URL이 적용되었습니다');
+      } catch (e) {
+        console.error(e);
+        showToast('배경화면 적용 실패');
+      }
+    };
+
+    window.handleRoomWallpaperFile = async function(event) {
+      const file = event.target.files[0];
+      const room = getSelectedRoom();
+      if (!file || !room) return;
+      try {
+        const compressed = await compressImageDataUrl(file, 960, 0.8);
+        await setDoc(doc(db, 'sim_threads', room.id), { wallpaperUrl: compressed }, { merge: true });
+        showToast('업로드한 배경화면이 채팅창에 실시간 반영되었습니다');
+      } catch (e) {
+        console.error(e);
+        showToast('배경 이미지 업로드 실패');
+      }
+      event.target.value = '';
+    };
+
+    window.clearRoomWallpaper = async function() {
+      const room = getSelectedRoom();
+      if (!room) return;
+      try {
+        await setDoc(doc(db, 'sim_threads', room.id), { wallpaperUrl: '' }, { merge: true });
+        showToast('기본 다크 배경으로 복원되었습니다');
+      } catch (e) {
+        console.error(e);
+        showToast('배경 초기화 실패');
+      }
     };
 
     window.createNewThread = async function() {
@@ -1692,7 +1992,7 @@
         return;
       }
 
-      let members = [{ name, avatar, color: '#38bdf8' }];
+      let members = [{ name, avatar, avatarUrl: '', color: '#38bdf8' }];
       const isGroup = roomType === 'group';
 
       if (isGroup) {
@@ -1705,11 +2005,11 @@
             const mName = parts[0];
             const mAvatar = (parts[1] || mName.slice(0, 2)).toUpperCase();
             const mColor = parts[2] || MEMBER_COLOR_PALETTE[idx % MEMBER_COLOR_PALETTE.length];
-            return { name: mName, avatar: mAvatar, color: mColor };
+            return { name: mName, avatar: mAvatar, avatarUrl: '', color: mColor };
           });
 
         if (parsedMembers.length < 2) {
-          showToast('단체 채팅방은 최소 2명 이상의 멤버(예: 티네키:TK, 김낙사:KN)를 입력하세요');
+          showToast('단체 채팅방은 최소 2명 이상의 멤버(예: 티네키, 김낙사)를 입력하세요');
           return;
         }
         members = parsedMembers;
@@ -1725,7 +2025,9 @@
           name,
           subtitle,
           avatar,
+          avatarUrl: '',
           avatarColor: '#38bdf8',
+          wallpaperUrl: '',
           isGroup,
           members,
           lastTime: '방금 전',
@@ -1892,6 +2194,7 @@
           sender: 'them',
           senderName: speaker ? speaker.name : '',
           senderAvatar: speaker ? speaker.avatar : '',
+          senderAvatarUrl: speaker ? (speaker.avatarUrl || '') : '',
           senderColor: speaker ? speaker.color : '',
           text,
           imageUrl,
